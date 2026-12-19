@@ -10,7 +10,7 @@ import Brick (
     Padding (Pad),
     Widget,
     clickable,
-    customMain,
+    customMainWithVty,
     fill,
     hBox,
     hLimit,
@@ -29,6 +29,7 @@ import Brick.Types (get, put)
 import Brick.Widgets.Border (border)
 import Brick.Widgets.Border.Style (unicode, unicodeBold)
 import Brick.Widgets.Center (center, hCenter)
+import Control.Exception (SomeException, catch, throwIO)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Text (Text)
 import Data.Text qualified as T
@@ -78,10 +79,9 @@ runUi config = do
     initialVty <- buildVty
     (w, h) <- V.displayBounds (V.outputIface initialVty)
     finalState <-
-        customMain
+        runBrickApp
             initialVty
             buildVty
-            Nothing
             app
             UiState
                 { uiConfig = config
@@ -92,6 +92,17 @@ runUi config = do
                 , uiLaunch = Nothing
                 }
     pure (uiLaunch finalState)
+
+-- | Run the app on an already built Vty, like brick 2's 'customMain'.
+runBrickApp :: (Ord n) => V.Vty -> IO V.Vty -> App s e n -> s -> IO s
+runBrickApp initialVty buildVty brickApp st = do
+    let restoreInitialState = V.restoreInputState (V.inputIface initialVty)
+    (st', vty) <-
+        customMainWithVty initialVty buildVty Nothing brickApp st
+            `catch` \e -> restoreInitialState >> throwIO (e :: SomeException)
+    V.shutdown vty
+    restoreInitialState
+    pure st'
 
 -- | Build a Vty instance with mouse reporting enabled.
 buildVty :: IO V.Vty
